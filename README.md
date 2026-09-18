@@ -90,6 +90,57 @@ starts. An admin can edit it to redirect finished audiobooks elsewhere, e.g. a n
 Leave `output_folder` empty (`""`) to keep the default `data/output` location. The server
 must be restarted after changing this file.
 
+## Deployment (Docker)
+
+A `Dockerfile` and a GitHub Actions workflow (`.github/workflows/docker-publish.yml`)
+are included so the app can run as a container on a home server instead of a local venv.
+
+**Pipeline**: push to `master` → GitHub Actions builds the image and pushes it to
+`ghcr.io/<owner>/novelreader` → your server pulls the new image and restarts the
+container (automatically, if it runs [Watchtower](https://containrrr.dev/watchtower/),
+or manually otherwise).
+
+### One-time setup
+1. Push to `master` once to let the workflow build and publish the first image.
+2. On github.com, open the new `novelreader` package under your GitHub packages and
+   set its visibility to **Public**, so it can be pulled without credentials.
+3. Add a service to your server's `docker-compose.yml`:
+   ```yaml
+   services:
+     novelreader:
+       image: ghcr.io/<owner>/novelreader:latest
+       container_name: novelreader
+       restart: unless-stopped
+       environment:
+         - NOVELREADER_DATA=/data
+       volumes:
+         - novelreader_data:/data
+         # Optional: bind-mount a network share and point output_folder at it,
+         # e.g. - /mnt/media-hdd/Audiobooks:/audiobooks
+       ports:
+         - "5678:5678"
+
+   volumes:
+     novelreader_data:
+   ```
+4. `docker compose up -d novelreader` once, by hand, to create the container —
+   Watchtower only *updates* containers that already exist, it won't create this one.
+5. Optional: put a reverse proxy (Nginx Proxy Manager, Caddy, Traefik, …) in front of
+   port 5678 for a real hostname and HTTPS.
+
+### Ongoing deploys
+Every subsequent `git push` to `master` rebuilds and republishes the image automatically.
+If your server runs Watchtower, it picks up the new image on its normal schedule with no
+further action needed. Otherwise, redeploy by hand:
+```bash
+docker compose pull novelreader && docker compose up -d novelreader
+```
+
+### Redirecting output in Docker
+Since `/data` is the mounted volume, set `output_folder` (see [Output Folder](#output-folder)
+above) to an absolute path *inside the container* — e.g. a second bind-mounted directory
+like `/audiobooks` — rather than a path on the host.
+
 ## Usage
 
 Start the server:
