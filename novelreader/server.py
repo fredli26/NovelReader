@@ -157,9 +157,11 @@ def api_start_job():
             voice=body.get("voice") or engine.default_voice(),
             rate=max(-50, min(100, int(body.get("rate", 0)))),
             pitch=max(-50, min(50, int(body.get("pitch", 0)))),
-            gap_ms=max(0, min(3000, int(body.get("gap_ms", 350)))),
-            make_m4b=bool(body.get("make_m4b", True)),
-            to_traditional=bool(body.get("to_traditional", False)),
+            gap_ms=max(0, min(3000, int(body.get("gap_ms", 600)))),
+            # Always on: the app has one output format (.m4b), and Simplified vs
+            # Traditional text sounds identical once a Cantonese voice reads it aloud.
+            make_m4b=True,
+            to_traditional=False,
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
@@ -177,6 +179,18 @@ def api_job(job_id: str):
         return jsonify(jobs.get_job(job_id).to_dict())
     except KeyError:
         abort(404)
+
+
+@app.delete("/api/jobs/<job_id>")
+def api_delete_job(job_id: str):
+    """Dismiss a finished job from the Jobs tab — its output files are left on disk."""
+    try:
+        jobs.remove_job(job_id)
+    except KeyError:
+        abort(404)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"ok": True})
 
 
 @app.post("/api/jobs/<job_id>/cancel")

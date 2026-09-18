@@ -78,6 +78,15 @@ button.sm{padding:5px 11px;font-size:13px}
 .big{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
 .stat{text-align:center}
 .stat .l{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.tabs{display:flex;border-bottom:1px solid var(--line);margin-bottom:18px}
+.tab{background:none;border:none;border-radius:0;border-bottom:2px solid transparent;
+  padding:9px 4px;margin-right:24px;font-size:14.5px;color:var(--muted);cursor:pointer}
+.tab:hover:not(:disabled){border-color:transparent;color:var(--ink)}
+.tab.active{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:6px;border-radius:20px;
+  background:var(--accent);color:var(--accent-ink);font-size:11px;line-height:18px;text-align:center}
+.job-card .jhead{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.job-card .jtitle{font-size:16px;font-weight:600;line-height:1.3}
 </style>
 </head>
 <body>
@@ -91,6 +100,13 @@ button.sm{padding:5px 11px;font-size:13px}
   <div class="banner e">ffmpeg was not found on your PATH. Install it with <b>brew install ffmpeg</b> — audio cannot be assembled without it.</div>
   {% endif %}
   <div id="banner" class="banner hide"></div>
+
+  <div class="tabs">
+    <button class="tab active" id="tabConvert" data-tab="convert">Convert</button>
+    <button class="tab" id="tabJobs" data-tab="jobs">Jobs <span id="jobBadge" class="badge hide">0</span></button>
+  </div>
+
+  <div id="viewConvert">
 
   <!-- 1. Book -->
   <div class="panel">
@@ -149,43 +165,29 @@ button.sm{padding:5px 11px;font-size:13px}
       <div>
         <label class="f">Speed <span id="ratev">normal</span></label>
         <input id="rate" type="range" min="-40" max="60" step="5" value="0">
-        <label class="f" style="margin-top:11px">Pause between sentences <span id="gapv">0.35s</span></label>
-        <input id="gap" type="range" min="0" max="1200" step="50" value="350">
-      </div>
-      <div>
-        <label class="f">Output</label>
-        <label class="row" style="font-size:13.5px"><input type="checkbox" id="m4b" checked> Also build a chaptered .m4b audiobook</label>
-        <label class="row" style="font-size:13.5px;margin-top:7px"><input type="checkbox" id="trad"> Convert Simplified → Traditional</label>
-        <div class="note" id="tradnote"></div>
+        <label class="f" style="margin-top:11px">Pause between sentences <span id="gapv">0.60s</span></label>
+        <input id="gap" type="range" min="0" max="1200" step="50" value="600">
       </div>
     </div>
-    <div class="row" style="margin-top:18px">
+    <div class="note" style="margin-top:14px">Output: one .m4b audiobook with chapter markers and cover art.</div>
+    <div class="row" style="margin-top:12px">
       <button class="primary" id="convert">Convert to Cantonese audio</button>
       <span class="note" id="estimate"></span>
     </div>
   </div>
 
-  <!-- 4. Progress -->
-  <div class="panel hide" id="jpanel">
-    <h2>4 · Conversion</h2>
-    <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px">
-      <div class="stat"><div class="big" id="jpct">0%</div><div class="l">Complete</div></div>
-      <div class="stat"><div class="big" id="jdone">0</div><div class="l">Chapters done</div></div>
-      <div class="stat"><div class="big" id="jaudio">0m</div><div class="l">Audio made</div></div>
-      <div class="stat"><div class="big" id="jeta">—</div><div class="l">Time left</div></div>
-    </div>
-    <div class="bar"><div id="jbar"></div></div>
-    <div class="row"><span class="note" id="jmsg" style="margin:0"></span>
-      <button class="sm" id="cancel" style="margin-left:auto">Cancel</button>
-      <button class="sm hide" id="reveal">Show files in Finder</button>
-    </div>
-    <div class="files" id="jfiles"></div>
+  </div><!-- /viewConvert -->
+
+  <!-- Jobs -->
+  <div id="viewJobs" class="hide">
+    <div id="jobsEmpty" class="note">No conversions yet — finish steps 1–3 to add one.</div>
+    <div id="jobsList"></div>
   </div>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
-let BOOK = null, ENGINES = [], JOB = null, poll = null;
+let BOOK = null, ENGINES = [];
 
 function fmt(sec){
   sec = Math.round(sec || 0);
@@ -197,6 +199,33 @@ function banner(msg, kind){
   const b = $("#banner");
   if (!msg) { b.classList.add("hide"); return; }
   b.textContent = msg; b.className = "banner " + (kind || "e"); b.classList.remove("hide");
+}
+
+// ---------- tabs ----------
+function showTab(name){
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+  $("#viewConvert").classList.toggle("hide", name !== "convert");
+  $("#viewJobs").classList.toggle("hide", name !== "jobs");
+}
+$("#tabConvert").onclick = () => showTab("convert");
+$("#tabJobs").onclick = () => showTab("jobs");
+
+// Steps 1-3 are per-book; clear them after a job is queued so the next book
+// can be dropped in right away. Voice/speed/pause are left as-is — they're
+// preferences that usually carry over from one book to the next.
+function resetBookState(){
+  BOOK = null;
+  $("#file").value = "";
+  $("#drop").classList.remove("hide");
+  $("#drop").innerHTML = "<b>Drop an .epub or .mobi here</b><br>" +
+    "<span>or click to choose a file — .epub, .mobi, .azw, .azw3</span>";
+  $("#bookinfo").classList.add("hide");
+  $("#chpanel").classList.add("hide");
+  $("#vpanel").classList.add("hide");
+  $("#excerpt").classList.add("hide");
+  $("#excerpt").textContent = "";
+  $("#range").value = "";
+  $("#recent").value = "";
 }
 
 // ---------- upload ----------
@@ -243,7 +272,6 @@ function showBook(data){
   renderChapters();
   $("#chpanel").classList.remove("hide");
   $("#vpanel").classList.remove("hide");
-  $("#tradnote").textContent = "Cantonese voices read Traditional Chinese more naturally.";
 }
 
 function renderChapters(){
@@ -253,7 +281,7 @@ function renderChapters(){
     const row = document.createElement("label");
     row.className = "ch";
     row.innerHTML =
-      `<input type="checkbox" data-i="${c.index}">` +
+      `<input type="checkbox" data-i="${c.index}" checked>` +
       `<span class="n">${c.index + 1}</span>` +
       `<span class="ti"></span>` +
       `<span class="du">${fmt(c.est_seconds)}</span>` +
@@ -366,8 +394,8 @@ $("#convert").onclick = async () => {
   const body = {
     book_id: BOOK.id, chapters: selected(),
     engine: $("#engine").value, voice: $("#voice").value,
-    rate: +$("#rate").value, gap_ms: +$("#gap").value,
-    make_m4b: $("#m4b").checked, to_traditional: $("#trad").checked
+    rate: +$("#rate").value, gap_ms: +$("#gap").value
+    // Output is always an .m4b; the server no longer accepts make_m4b/to_traditional.
   };
   try{
     const res = await fetch("/api/jobs", {
@@ -375,42 +403,118 @@ $("#convert").onclick = async () => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Could not start");
-    JOB = data.id;
-    $("#jpanel").classList.remove("hide");
-    $("#cancel").classList.remove("hide");
-    $("#jpanel").scrollIntoView({behavior:"smooth"});
-    clearInterval(poll);
-    poll = setInterval(pollJob, 1200);
-    pollJob();
+    resetBookState();
+    showTab("jobs");
+    ensureJobsPolling();
   }catch(err){ banner(err.message); }
 };
 
-$("#cancel").onclick = async () => {
-  if (JOB) await fetch(`/api/jobs/${JOB}/cancel`, {method:"POST"});
-};
-$("#reveal").onclick = async () => { if (JOB) await fetch(`/api/jobs/${JOB}/reveal`); };
+// ---------- jobs (one card per conversion, oldest to newest) ----------
+let jobsTimer = null;
 
-async function pollJob(){
-  if (!JOB) return;
-  const res = await fetch(`/api/jobs/${JOB}`);
-  if (!res.ok) return;
-  const j = await res.json();
+function ensureJobsPolling(){
+  refreshJobs();                              // show the new job immediately, don't wait for the tick
+  if (!jobsTimer) jobsTimer = setInterval(refreshJobs, 1500);
+}
 
-  $("#jbar").style.width = j.percent + "%";
-  $("#jpct").textContent = Math.round(j.percent) + "%";
-  $("#jdone").textContent = j.chapters.filter(c => c.status === "done").length + "/" + j.chapters.length;
-  $("#jaudio").textContent = fmt(j.audio_seconds);
-  $("#jeta").textContent = j.eta != null ? fmt(j.eta) : (j.status === "running" ? "…" : "—");
+async function refreshJobs(){
+  const res = await fetch("/api/jobs");
+  if (!res.ok) return [];
+  const data = await res.json();
+
+  $("#jobsEmpty").classList.toggle("hide", data.jobs.length > 0);
+  let active = 0;
+  // list_jobs() returns newest-first; re-appending each card in that order
+  // both places new jobs and keeps the whole list correctly ordered every tick.
+  data.jobs.forEach(j => {
+    if (["queued", "running"].includes(j.status)) active++;
+    let card = document.getElementById("job-" + j.id);
+    if (!card) card = createJobCard(j);
+    updateJobCard(card, j);
+    $("#jobsList").appendChild(card);
+  });
+
+  const badge = $("#jobBadge");
+  badge.textContent = active;
+  badge.classList.toggle("hide", active === 0);
+
+  if (active === 0){ clearInterval(jobsTimer); jobsTimer = null; }
+  return data.jobs;
+}
+
+// The server keeps every job (running or finished) in memory regardless of
+// what the browser is doing, so a page refresh should never "lose" one — the
+// page just has to ask. Do that on load, and jump straight to the Jobs tab if
+// there's anything to show, so a mid-conversion refresh lands you back on it.
+async function initJobsTab(){
+  const existing = await refreshJobs();
+  if (existing.length > 0) showTab("jobs");
+  ensureJobsPolling();   // idempotent: (re)starts the interval only if something's active
+}
+
+function createJobCard(j){
+  const card = document.createElement("div");
+  card.className = "panel job-card";
+  card.id = "job-" + j.id;
+  card.innerHTML = `
+    <div class="jhead">
+      <div style="flex:1;min-width:0">
+        <div class="jtitle"></div>
+        <div class="note jvoice" style="margin:2px 0 0"></div>
+      </div>
+      <span class="st jstatus">queued</span>
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px">
+      <div class="stat"><div class="big jpct">0%</div><div class="l">Complete</div></div>
+      <div class="stat"><div class="big jdone">0</div><div class="l">Chapters done</div></div>
+      <div class="stat"><div class="big jaudio">0m</div><div class="l">Audio made</div></div>
+      <div class="stat"><div class="big jeta">—</div><div class="l">Time left</div></div>
+    </div>
+    <div class="bar"><div class="jbar"></div></div>
+    <div class="row"><span class="note jmsg" style="margin:0"></span>
+      <button class="sm jcancel" style="margin-left:auto">Cancel</button>
+      <button class="sm hide jreveal">Show files in Finder</button>
+      <button class="sm hide jremove" title="Removes this from the list only — the converted file stays on disk.">Remove</button>
+    </div>
+    <div class="files jfiles"></div>`;
+  card.querySelector(".jtitle").textContent = j.book_title;
+  card.querySelector(".jcancel").onclick = () => fetch(`/api/jobs/${j.id}/cancel`, {method:"POST"});
+  card.querySelector(".jreveal").onclick = () => fetch(`/api/jobs/${j.id}/reveal`);
+  card.querySelector(".jremove").onclick = async () => {
+    // Only dismisses the card — the converted file is left exactly where it is.
+    const res = await fetch(`/api/jobs/${j.id}`, {method:"DELETE"});
+    if (res.ok){
+      card.remove();
+      $("#jobsEmpty").classList.toggle("hide", $("#jobsList").children.length > 0);
+    }
+  };
+  return card;
+}
+
+function updateJobCard(card, j){
+  card.querySelector(".jvoice").textContent = `${j.engine} · ${j.voice}`;
+  const status = card.querySelector(".jstatus");
+  status.textContent = j.status;
+  status.className = "st jstatus " + j.status;
+
+  card.querySelector(".jbar").style.width = j.percent + "%";
+  card.querySelector(".jpct").textContent = Math.round(j.percent) + "%";
+  card.querySelector(".jdone").textContent =
+    j.chapters.filter(c => c.status === "done").length + "/" + j.chapters.length;
+  card.querySelector(".jaudio").textContent = fmt(j.audio_seconds);
+  card.querySelector(".jeta").textContent = j.eta != null ? fmt(j.eta) : (j.status === "running" ? "…" : "—");
+
   let msg = j.message || ({queued:"Queued", running:"Converting…",
     done:"Finished.", failed:"Failed.", cancelled:"Cancelled."}[j.status] || "");
   if (j.status === "running" && j.chars_done === 0)
     msg += "  — first chunk takes about a minute, this is normal";
-  $("#jmsg").textContent = msg;
-  $("#jmsg").className = "note " + (j.status === "failed" ? "err" : j.status === "done" ? "okc" : "");
+  const jmsg = card.querySelector(".jmsg");
+  jmsg.textContent = msg;
+  jmsg.className = "note jmsg " + (j.status === "failed" ? "err" : j.status === "done" ? "okc" : "");
 
-  const files = $("#jfiles");
+  const files = card.querySelector(".jfiles");
   files.innerHTML = "";
-  const base = `/api/jobs/${JOB}/files/`;
+  const base = `/api/jobs/${j.id}/files/`;
   if (j.m4b) addFile(files, "🎧 " + j.m4b + "  (audiobook with chapter markers)", base + encodeURIComponent(j.m4b));
   if (j.zip) addFile(files, "🗜 " + j.zip + "  (all MP3s)", base + encodeURIComponent(j.zip));
   j.chapters.forEach(c => {
@@ -427,20 +531,17 @@ async function pollJob(){
     } else if (c.error) detail = "  — " + c.error;
     else if (c.seconds) detail = `  ${fmt(c.seconds)}`;
     row.querySelector(".ti").textContent = c.title + detail;
-    if (c.file){
-      const a = document.createElement("a");
-      a.href = base + encodeURIComponent(c.file); a.textContent = "download"; a.download = "";
-      row.appendChild(a);
-    }
+    // No per-chapter download: the .m4b above is the only deliverable. A finished
+    // chapter's MP3 exists on disk only briefly, until it's folded into the M4B.
     files.appendChild(row);
   });
 
-  if (["done","failed","cancelled"].includes(j.status)){
-    clearInterval(poll); poll = null;
-    $("#cancel").classList.add("hide");
-    $("#reveal").classList.remove("hide");
-  }
+  const terminal = ["done", "failed", "cancelled"].includes(j.status);
+  card.querySelector(".jcancel").classList.toggle("hide", terminal);
+  card.querySelector(".jreveal").classList.toggle("hide", !terminal);
+  card.querySelector(".jremove").classList.toggle("hide", !terminal);
 }
+
 function addFile(parent, label, href){
   const row = document.createElement("div");
   row.className = "file";
@@ -472,7 +573,7 @@ $("#recent").onchange = async e => {
   if (res.ok) showBook(data); else banner(data.error || "Could not open that book");
 };
 
-loadEngines(); loadRecent();
+loadEngines(); loadRecent(); initJobsTab();
 </script>
 </body>
 </html>

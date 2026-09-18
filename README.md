@@ -78,6 +78,18 @@ To add Cantonese voices to macOS:
 2. Click "Manage Voices"
 3. Add a Cantonese (zh_HK) voice
 
+### Output Folder
+A `config.json` is created automatically inside the data directory (`./data/config.json`,
+or `$NOVELREADER_DATA/config.json` when that variable is set) the first time the server
+starts. An admin can edit it to redirect finished audiobooks elsewhere, e.g. a network share:
+```json
+{
+  "output_folder": "/Volumes/Audiobooks"
+}
+```
+Leave `output_folder` empty (`""`) to keep the default `data/output` location. The server
+must be restarted after changing this file.
+
 ## Usage
 
 Start the server:

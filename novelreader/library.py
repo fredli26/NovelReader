@@ -12,13 +12,37 @@ from .ebook import Book, load_book
 
 DATA_DIR = os.environ.get("NOVELREADER_DATA", os.path.abspath("data"))
 BOOKS_DIR = os.path.join(DATA_DIR, "books")
-OUTPUT_DIR = os.path.join(DATA_DIR, "output")
+CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 
 _cache: dict[str, Book] = {}
 _lock = threading.Lock()
 
 
+def _read_config() -> dict:
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _resolve_output_dir() -> str:
+    """The output folder is normally data/output, but an admin can redirect
+    it (e.g. to a network share) by setting "output_folder" in config.json."""
+    folder = _read_config().get("output_folder") or ""
+    if folder:
+        return os.path.abspath(os.path.expanduser(folder))
+    return os.path.join(DATA_DIR, "output")
+
+
+OUTPUT_DIR = _resolve_output_dir()
+
+
 def ensure_dirs() -> None:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    if not os.path.exists(CONFIG_PATH):
+        with open(CONFIG_PATH, "w", encoding="utf-8") as handle:
+            json.dump({"output_folder": ""}, handle, ensure_ascii=False, indent=2)
     os.makedirs(BOOKS_DIR, exist_ok=True)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 

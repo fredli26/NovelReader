@@ -8,11 +8,13 @@ import time
 from .base import Engine, TTSError, Voice
 
 # Pinned so the UI works offline; verified against edge_tts.list_voices().
+# WanLung is listed first so it is the default voice — voices()[0] is what the
+# UI preselects and what a job falls back to when no voice is specified.
 _VOICES = [
-    Voice("zh-HK-HiuMaanNeural", "HiuMaan 曉曼 — female, warm narrator", "Female",
-          "Best all-round pick for novels"),
     Voice("zh-HK-WanLungNeural", "WanLung 雲龍 — male, steady", "Male",
-          "Good for non-fiction and male narrators"),
+          "Default voice"),
+    Voice("zh-HK-HiuMaanNeural", "HiuMaan 曉曼 — female, warm narrator", "Female",
+          "Good all-round alternative"),
     Voice("zh-HK-HiuGaaiNeural", "HiuGaai 曉佳 — female, brighter", "Female",
           "Livelier, slightly faster feel"),
 ]

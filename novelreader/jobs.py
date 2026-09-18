@@ -46,11 +46,12 @@ class Job:
     voice: str
     rate: int = 0
     pitch: int = 0
-    gap_ms: int = 350
+    gap_ms: int = 600
     make_m4b: bool = True
     to_traditional: bool = False
     status: str = "queued"        # queued | running | done | failed | cancelled
     message: str = ""
+    hidden: bool = False          # dismissed from the Jobs tab; files are untouched
     started: float = field(default_factory=time.time)
     finished: float = 0.0
     chapters: list[ChapterState] = field(default_factory=list)
@@ -129,8 +130,24 @@ def get_job(job_id: str) -> Job:
 
 def list_jobs() -> list[dict]:
     with _jobs_lock:
-        jobs = list(_jobs.values())
+        jobs = [j for j in _jobs.values() if not j.hidden]
     return [j.to_dict() for j in sorted(jobs, key=lambda j: j.started, reverse=True)]
+
+
+def remove_job(job_id: str) -> None:
+    """Dismiss a finished job from the Jobs tab.
+
+    This only hides the card — its output files are left exactly where they
+    are on disk. Only jobs that have stopped running can be dismissed; cancel
+    a running one first.
+    """
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise KeyError(f"Unknown job: {job_id}")
+        if job.status not in ("done", "failed", "cancelled"):
+            raise ValueError("Only a finished, failed, or cancelled job can be removed.")
+        job.hidden = True
 
 
 def _synth_chapter(job: Job, state: ChapterState, chunks: list[str],
@@ -241,32 +258,38 @@ def _run(job: Job, book: Book) -> None:
                 first_error = next((c.error for c in job.chapters if c.error), "")
                 job.message = f"No chapters could be converted. {first_error}"
             else:
-                if job.make_m4b and len(done) >= 1:
-                    job.message = "Building audiobook file…"
-                    try:
-                        m4b_name = audio.safe_filename(job.book_title, "audiobook") + ".m4b"
-                        audio.build_m4b(
-                            [os.path.join(job.outdir, c.file) for c in done],
-                            [c.title for c in done],
-                            os.path.join(job.outdir, m4b_name),
-                            book_title=job.book_title, author=job.author,
-                            cover=book.cover,
-                        )
-                        job.m4b = m4b_name
-                        job.message = ""
-                    except Exception as exc:
-                        job.message = f"MP3s are ready; the M4B step failed: {str(exc)[:200]}"
-                else:
-                    job.message = ""
+                job.message = "Building audiobook file…"
                 try:
-                    zip_name = audio.safe_filename(job.book_title, "audiobook") + ".zip"
-                    zip_path = os.path.join(job.outdir, zip_name)
-                    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as archive:
-                        for chapter in done:
-                            archive.write(os.path.join(job.outdir, chapter.file), chapter.file)
-                    job.zip = zip_name
-                except Exception:
-                    pass
+                    m4b_name = audio.safe_filename(job.book_title, "audiobook") + ".m4b"
+                    audio.build_m4b(
+                        [os.path.join(job.outdir, c.file) for c in done],
+                        [c.title for c in done],
+                        os.path.join(job.outdir, m4b_name),
+                        book_title=job.book_title, author=job.author,
+                        cover=book.cover,
+                    )
+                    job.m4b = m4b_name
+                    job.message = ""
+                    # The M4B is the only deliverable — drop the per-chapter MP3s
+                    # that were folded into it, and don't offer them as a download.
+                    for chapter in done:
+                        try:
+                            os.remove(os.path.join(job.outdir, chapter.file))
+                        except OSError:
+                            pass
+                        chapter.file = ""
+                except Exception as exc:
+                    job.message = f"The M4B step failed: {str(exc)[:200]}. Chapter MP3s are zipped below instead."
+                    # Fall back to the MP3s (zipped) so the conversion isn't a total loss.
+                    try:
+                        zip_name = audio.safe_filename(job.book_title, "audiobook") + ".zip"
+                        zip_path = os.path.join(job.outdir, zip_name)
+                        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as archive:
+                            for chapter in done:
+                                archive.write(os.path.join(job.outdir, chapter.file), chapter.file)
+                        job.zip = zip_name
+                    except Exception:
+                        pass
 
                 failed = [c for c in job.chapters if c.status == "failed"]
                 job.status = "done"
@@ -281,7 +304,7 @@ def _run(job: Job, book: Book) -> None:
 
 
 def start_job(book_id: str, book: Book, indexes: list[int], *, engine: str, voice: str,
-              rate: int = 0, pitch: int = 0, gap_ms: int = 350,
+              rate: int = 0, pitch: int = 0, gap_ms: int = 600,
               make_m4b: bool = True, to_traditional: bool = False) -> Job:
     valid = [i for i in indexes if 0 <= i < len(book.chapters)]
     if not valid:
