@@ -1,0 +1,11 @@
+.venv/
+venv/
+data/
+.git/
+.github/
+__pycache__/
+*.pyc
+.env
+.env.local
+run.sh
+README.md
