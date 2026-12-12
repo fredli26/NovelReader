@@ -3,5 +3,5 @@ EbookLib==0.20
 beautifulsoup4==4.15.0
 lxml==6.1.2
 mutagen==1.48.1
-edge-tts==7.2.8
+edge-tts==7.4.2
 mobi==0.4.1
