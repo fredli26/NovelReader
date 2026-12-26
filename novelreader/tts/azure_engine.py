@@ -13,8 +13,9 @@ import time
 import urllib.error
 import urllib.request
 from xml.sax.saxutils import escape
+from typing import Callable
 
-from .base import Engine, TTSError, Voice
+from .base import Engine, TTSError, Voice, never_cancelled
 
 _VOICES = [
     Voice("zh-HK-HiuMaanNeural", "HiuMaan 曉曼 — female, warm narrator", "Female"),
@@ -46,7 +47,8 @@ class AzureEngine(Engine):
         return list(_VOICES)
 
     def synth(self, text: str, out_path: str, voice: str,
-              rate: int = 0, pitch: int = 0) -> None:
+              rate: int = 0, pitch: int = 0,
+              cancelled: Callable[[], bool] = never_cancelled) -> None:
         key, region = self._credentials()
         if not key or not region:
             raise TTSError("Azure credentials are not configured.")

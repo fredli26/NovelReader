@@ -118,6 +118,35 @@ def tag_mp3(path: str, *, title: str, album: str, artist: str,
     tags.save(path, v2_version=3)  # v2.3 is the most widely supported on phones
 
 
+def normalise_cover(data: bytes) -> bytes:
+    """Convert an uploaded JPEG, PNG or WebP into a JPEG suitable for cover art.
+
+    Done at upload time because build_m4b silently drops a cover ffmpeg can't
+    read; checking here means the user hears about a bad picture straight away.
+    """
+    is_image = (data.startswith(b"\xff\xd8\xff")
+                or data.startswith(b"\x89PNG\r\n\x1a\n")
+                or (data[:4] == b"RIFF" and data[8:12] == b"WEBP"))
+    if not is_image:
+        raise AudioError("Unsupported picture. Use a JPG, PNG or WebP file.")
+
+    with tempfile.TemporaryDirectory(prefix="nr_cover_") as workdir:
+        source = os.path.join(workdir, "source.img")
+        target = os.path.join(workdir, "cover.jpg")
+        with open(source, "wb") as handle:
+            handle.write(data)
+        try:
+            # Shrink to fit 2400px (never enlarge) so phone photos don't bloat the file.
+            _run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", source,
+                  "-vf", "scale='min(2400,iw)':'min(2400,ih)':force_original_aspect_ratio=decrease",
+                  "-frames:v", "1", "-codec:v", "mjpeg", "-pix_fmt", "yuvj420p",
+                  "-q:v", "2", target], timeout=60)
+        except AudioError as exc:
+            raise AudioError("That picture could not be read. It may be damaged.") from exc
+        with open(target, "rb") as handle:
+            return handle.read()
+
+
 def _escape_meta(value: str) -> str:
     return re.sub(r"([=;#\\\n])", r"\\\1", value or "")
 

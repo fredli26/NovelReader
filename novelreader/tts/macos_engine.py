@@ -5,8 +5,9 @@ import os
 import platform
 import re
 import subprocess
+from typing import Callable
 
-from .base import Engine, TTSError, Voice
+from .base import Engine, TTSError, Voice, never_cancelled
 
 _BASE_WPM = 180  # `say` default speaking rate
 
@@ -41,7 +42,8 @@ class MacSayEngine(Engine):
         return found
 
     def synth(self, text: str, out_path: str, voice: str,
-              rate: int = 0, pitch: int = 0) -> None:
+              rate: int = 0, pitch: int = 0,
+              cancelled: Callable[[], bool] = never_cancelled) -> None:
         voice = voice or self.default_voice()
         if not voice:
             raise TTSError("No Cantonese voice is installed for macOS `say`.")

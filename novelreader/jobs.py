@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from . import audio, library, textprep
 from .ebook import Book
 from .tts import get_engine
+from .tts.base import Cancelled
 
 
 # Cantonese neural TTS speaks ~4.4 characters per second.
@@ -95,6 +96,7 @@ class Job:
             "book_title": self.book_title,
             "status": self.status,
             "message": self.message,
+            "cancelling": self.cancelled and self.status in ("queued", "running"),
             "engine": self.engine,
             "voice": self.voice,
             "percent": round(fraction * 100, 1),
@@ -160,7 +162,11 @@ def _synth_chapter(job: Job, state: ChapterState, chunks: list[str],
         if job.cancelled:
             return
         path = os.path.join(workdir, f"{state.index:04d}_{i:04d}.mp3")
-        engine.synth(chunks[i], path, job.voice, rate=job.rate, pitch=job.pitch)
+        try:
+            engine.synth(chunks[i], path, job.voice, rate=job.rate, pitch=job.pitch,
+                         cancelled=lambda: job.cancelled)
+        except Cancelled:
+            return
         paths[i] = path
         state.chunks_done += 1
         state.chars_done += len(chunks[i])

@@ -157,7 +157,7 @@ The web UI will open automatically at `http://localhost:5678`
 
 ## How It Works
 
-1. **Upload** — Select an ebook file
+1. **Upload** — Select an ebook file, and optionally add your own cover picture (JPG, PNG or WebP)
 2. **Preview** — See chapter titles and estimated duration
 3. **Select** — Choose which chapters to convert
 4. **Configure** — Pick TTS engine, voice, speech rate, and format

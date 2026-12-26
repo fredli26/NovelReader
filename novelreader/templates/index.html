@@ -86,6 +86,7 @@ button.sm{padding:5px 11px;font-size:13px}
 .badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:6px;border-radius:20px;
   background:var(--accent);color:var(--accent-ink);font-size:11px;line-height:18px;text-align:center}
 .job-card .jhead{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.job-card .jcover{width:64px;height:auto;border-radius:6px;border:1px solid var(--line);flex:none}
 .job-card .jtitle{font-size:16px;font-weight:600;line-height:1.3}
 </style>
 </head>
@@ -124,6 +125,8 @@ button.sm{padding:5px 11px;font-size:13px}
           <div class="m" id="bmeta"></div>
           <div class="row" style="margin-top:11px">
             <button class="sm" id="change">Choose a different book</button>
+            <button class="sm" id="coverbtn">Add cover picture</button>
+            <input id="coverfile" type="file" accept="image/jpeg,image/png,image/webp" class="hide">
             <select id="recent" style="width:auto;max-width:280px"></select>
           </div>
         </div>
@@ -266,13 +269,41 @@ function showBook(data){
   $("#bmeta").textContent =
     `${data.author} · ${data.format} · ${data.chapters.length} chapters · ` +
     `${data.total_chars.toLocaleString()} characters · about ${fmt(mins*60)} of audio`;
-  const img = $("#cover");
-  if (data.has_cover){ img.src = `/api/books/${data.id}/cover`; img.classList.remove("hide"); }
-  else img.classList.add("hide");
+  showCover(data);
   renderChapters();
   $("#chpanel").classList.remove("hide");
   $("#vpanel").classList.remove("hide");
 }
+
+function showCover(data){
+  const img = $("#cover");
+  // The URL is the same after a new upload, so vary it or the browser shows the old picture.
+  if (data.has_cover){ img.src = `/api/books/${data.id}/cover?t=${Date.now()}`; img.classList.remove("hide"); }
+  else img.classList.add("hide");
+  $("#coverbtn").textContent = data.has_cover ? "Change cover picture" : "Add cover picture";
+}
+
+$("#coverbtn").onclick = () => $("#coverfile").click();
+$("#coverfile").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";                        // lets the same file be picked again
+  if (!file || !BOOK) return;
+  banner("");
+  const bookId = BOOK.id, btn = $("#coverbtn"), convert = $("#convert");
+  // Hold Convert until the cover is saved, or a short job could finish without it.
+  btn.disabled = convert.disabled = true; btn.textContent = "Uploading…";
+  const fd = new FormData(); fd.append("file", file);
+  try{
+    const res = await fetch(`/api/books/${bookId}/cover`, {method:"POST", body:fd});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not add that picture");
+    if (BOOK && BOOK.id === bookId) BOOK.has_cover = data.has_cover;
+  }catch(err){ banner(err.message); }
+  finally{
+    btn.disabled = false;
+    if (BOOK){ showCover(BOOK); updateSel(); }
+  }
+};
 
 function renderChapters(){
   const list = $("#chlist");
@@ -458,6 +489,7 @@ function createJobCard(j){
   card.id = "job-" + j.id;
   card.innerHTML = `
     <div class="jhead">
+      <img class="jcover hide" alt="Book cover">
       <div style="flex:1;min-width:0">
         <div class="jtitle"></div>
         <div class="note jvoice" style="margin:2px 0 0"></div>
@@ -478,7 +510,20 @@ function createJobCard(j){
     </div>
     <div class="files jfiles"></div>`;
   card.querySelector(".jtitle").textContent = j.book_title;
-  card.querySelector(".jcancel").onclick = () => fetch(`/api/jobs/${j.id}/cancel`, {method:"POST"});
+  const cover = card.querySelector(".jcover");
+  cover.onload = () => cover.classList.remove("hide");   // stays hidden if the book has no cover
+  cover.src = `/api/books/${j.book_id}/cover?t=${Date.now()}`;
+  card.querySelector(".jcancel").onclick = async e => {
+    const btn = e.target;
+    btn.disabled = true; btn.textContent = "Cancelling…";
+    try{
+      const res = await fetch(`/api/jobs/${j.id}/cancel`, {method:"POST"});
+      if (!res.ok) throw new Error();
+    }catch{
+      banner("Could not cancel. Check that NovelReader is still running.");
+      btn.disabled = false; btn.textContent = "Cancel";
+    }
+  };
   card.querySelector(".jreveal").onclick = () => fetch(`/api/jobs/${j.id}/reveal`);
   card.querySelector(".jremove").onclick = async () => {
     // Only dismisses the card — the converted file is left exactly where it is.
@@ -537,7 +582,9 @@ function updateJobCard(card, j){
   });
 
   const terminal = ["done", "failed", "cancelled"].includes(j.status);
-  card.querySelector(".jcancel").classList.toggle("hide", terminal);
+  const cancelBtn = card.querySelector(".jcancel");
+  cancelBtn.classList.toggle("hide", terminal);
+  if (j.cancelling){ cancelBtn.disabled = true; cancelBtn.textContent = "Cancelling…"; }
   card.querySelector(".jreveal").classList.toggle("hide", !terminal);
   card.querySelector(".jremove").classList.toggle("hide", !terminal);
 }

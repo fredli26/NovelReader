@@ -8,10 +8,13 @@ import threading
 import time
 import uuid
 
+from . import audio
 from .ebook import Book, load_book
 
 DATA_DIR = os.environ.get("NOVELREADER_DATA", os.path.abspath("data"))
 BOOKS_DIR = os.path.join(DATA_DIR, "books")
+# Kept apart from cover.jpg/.png, which is only a copy of the ebook's own cover.
+CUSTOM_COVER = "custom_cover.jpg"
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 
 _cache: dict[str, Book] = {}
@@ -98,8 +101,23 @@ def get_book(book_id: str) -> Book:
         meta = json.load(handle)
 
     book = load_book(os.path.join(target_dir, meta["stored"]))
+    custom_cover = os.path.join(target_dir, CUSTOM_COVER)
+    if os.path.exists(custom_cover):
+        with open(custom_cover, "rb") as handle:
+            book.cover = handle.read()
+        book.cover_mime = "image/jpeg"
     with _lock:
         _cache[book_id] = book
+    return book
+
+
+def set_cover(book_id: str, data: bytes) -> Book:
+    """Use an uploaded picture as the book's cover, in place of the ebook's own."""
+    book = get_book(book_id)
+    cover = audio.normalise_cover(data)
+    with open(os.path.join(book_dir(book_id), CUSTOM_COVER), "wb") as handle:
+        handle.write(cover)
+    book.cover, book.cover_mime = cover, "image/jpeg"
     return book
 
 

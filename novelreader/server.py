@@ -87,6 +87,20 @@ def api_cover(book_id: str):
     return send_file(io.BytesIO(book.cover), mimetype=book.cover_mime)
 
 
+@app.post("/api/books/<book_id>/cover")
+def api_upload_cover(book_id: str):
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return jsonify({"error": "No picture was uploaded."}), 400
+    try:
+        book = library.set_cover(book_id, upload.read())
+        return jsonify(library.book_summary(book_id, book))
+    except KeyError:
+        return jsonify({"error": "That book is no longer available. Upload it again."}), 404
+    except Exception as exc:
+        return jsonify({"error": str(exc)[:400]}), 400
+
+
 @app.get("/api/books/<book_id>/chapters/<int:index>/preview")
 def api_chapter_preview(book_id: str, index: int):
     """First few hundred characters, so the user can confirm they picked right."""
